@@ -1068,7 +1068,8 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
                 causal=True,
                 encoder_seq_lens=encoder_seq_lens,
             )
-            if self.speculative_config and \
+
+            if self.speculative_config and self.drafter.attn_layer_names[0] in kv_cache_group_spec.layer_names and \
                 spec_decode_common_attn_metadata is None:
                 spec_decode_common_attn_metadata = common_attn_metadata
 
@@ -1885,7 +1886,9 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
                     _targ_argmax = _targ.argmax(dim=-1)
                     logger.info(
                         "[EAGLE3 dbg] target_logits check: n=%s, draft_ids=%s, targ_argmax=%s, targ_shape=%s",  # noqa: G004
-                        int(_n), _draft_ids.tolist(), _targ_argmax.tolist(),
+                        int(_n),
+                        _draft_ids.tolist(),
+                        _targ_argmax.tolist(),
                         tuple(target_logits.shape))
             except Exception:
                 pass
@@ -2021,12 +2024,6 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
             req_id = req_ids[req_idx]
             req_state = self.requests[req_id]
             req_state.output_token_ids.extend(sampled_ids)
-            try:
-                logger.info(
-                    "[EAGLE3 dbg] append req=%s tokens=%s",  # noqa: G004
-                    req_id, sampled_ids[:8])
-            except Exception:
-                pass
 
         return (
             num_nans_in_logits,
@@ -3415,6 +3412,7 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
             return attn_groups
 
         for kv_cache_group_spec in kv_cache_config.kv_cache_groups:
+
             kv_cache_spec = kv_cache_group_spec.kv_cache_spec
             attn_backends = get_attn_backends_for_layers(
                 kv_cache_group_spec.layer_names)
