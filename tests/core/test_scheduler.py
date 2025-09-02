@@ -21,6 +21,8 @@ from .utils import (append_new_token, append_new_token_seq,
                     append_new_token_seq_group, create_dummy_prompt,
                     get_sequence_groups, schedule_and_update_computed_tokens)
 
+pytestmark = pytest.mark.cpu_test
+
 
 def test_scheduler_add_seq_group():
     block_size = 4

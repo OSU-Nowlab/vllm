@@ -8,6 +8,8 @@ import pytest
 from vllm.core.block.interfaces import Block, BlockAllocator
 from vllm.core.block.naive_block import NaiveBlock, NaiveBlockAllocator
 
+pytestmark = pytest.mark.cpu_test
+
 
 class TestNaiveBlockAllocator:
 

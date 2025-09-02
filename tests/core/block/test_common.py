@@ -7,6 +7,8 @@ import pytest
 
 from vllm.core.block.common import RefCounter
 
+pytestmark = pytest.mark.cpu_test
+
 
 @pytest.mark.parametrize("seed", list(range(20)))
 @pytest.mark.parametrize("num_incrs", [1, 100])
