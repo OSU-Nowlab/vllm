@@ -49,7 +49,7 @@ class TorchCompileWrapperWithCustomDispatcher:
             if envs.VLLM_USE_AOT_COMPILE:
                 options = options or {}
                 options["guard_filter_fn"] = lambda guards: [
-                    False for _ in guards
+                    g.guard_type == "SHAPE_ENV" for g in guards
                 ]
                 if hasattr(torch._dynamo.config, "enable_aot_compile"):
                     torch._dynamo.config.enable_aot_compile = True
