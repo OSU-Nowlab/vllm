@@ -182,7 +182,7 @@ def test_cascade(
         sliding_window=window_size,
         logits_soft_cap=soft_cap if soft_cap is not None else 0,
         block_table=block_tables,
-        common_prefix_len=common_prefix_len,
+        common_prefix_lens=[common_prefix_len],
         fa_version=fa_version,
     )
 
