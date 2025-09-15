@@ -190,11 +190,12 @@ class EagleProposer:
         # so that prefill slice matches num_prefill_tokens.
         if isinstance(builder, FlashInferMetadataBuilder):
             reorder_result = self._reorder_for_flashinfer(
-                common_attn_metadata, next_token_ids, num_tokens, target_positions.device)
-            
+                common_attn_metadata, next_token_ids, num_tokens,
+                target_positions.device)
+
             if reorder_result is not None:
                 new_common_attn_metadata, token_perm, req_order = reorder_result
-                
+
                 # Apply new order to inputs
                 target_positions = target_positions[token_perm]
                 target_hidden_states = target_hidden_states[token_perm]
@@ -288,7 +289,7 @@ class EagleProposer:
         if isinstance(builder, FlashInferMetadataBuilder):
             attn_metadata = self._create_decode_only_metadata(
                 builder, attn_metadata, batch_size)
-            
+
             for layer_name in self.attn_layer_names:
                 per_layer_attn_metadata[layer_name] = attn_metadata
         for _ in range(self.num_speculative_tokens - 1):
@@ -726,7 +727,7 @@ class EagleProposer:
                 for layer_name in self.attn_layer_names
             ])
         ) == 1, "All eagle layers should belong to the same kv cache group"
-    
+
     def _get_attention_metadata_builder(self):
         """Find and return the attention metadata builder for EAGLE layers.
         
@@ -749,12 +750,12 @@ class EagleProposer:
                     break
             if builder is not None:
                 break
-        
+
         assert builder is not None, (
             "Failed to find attention metadata builder for EAGLE layers.")
         return builder
-    
-    def _reorder_for_flashinfer(self, common_attn_metadata, next_token_ids, 
+
+    def _reorder_for_flashinfer(self, common_attn_metadata, next_token_ids,
                                 num_tokens, device):
         """Reorder requests for FlashInfer decode-first contiguous layout.
         
@@ -778,11 +779,11 @@ class EagleProposer:
                                         as_tuple=False).view(-1)
         prefill_req_idxs = torch.nonzero(query_lens_cpu > 1,
                                          as_tuple=False).view(-1)
-        
+
         # Only reorder if we have both decode and prefill requests
         if decode_req_idxs.numel() == 0 or prefill_req_idxs.numel() == 0:
             return None
-            
+
         req_order = torch.cat([decode_req_idxs, prefill_req_idxs], 0)
 
         # Build token permutation by concatenating per-request spans
@@ -799,9 +800,7 @@ class EagleProposer:
             token_perm_cpu = torch.cat(token_indices, dim=0)
         else:
             token_perm_cpu = torch.arange(
-                0,
-                common_attn_metadata.num_actual_tokens,
-                dtype=torch.int64)
+                0, common_attn_metadata.num_actual_tokens, dtype=torch.int64)
 
         # Build reordered CommonAttentionMetadata
         reordered_query_lens = query_lens_cpu[req_order]
@@ -811,8 +810,7 @@ class EagleProposer:
                                        dtype=qsl_cpu.dtype)
         new_max_q_len = int(reordered_query_lens.max().item())
         new_seq_lens = common_attn_metadata.seq_lens[req_order].to(
-            device=common_attn_metadata.seq_lens.device,
-            non_blocking=True)
+            device=common_attn_metadata.seq_lens.device, non_blocking=True)
         new_max_seq_len = int(new_seq_lens.max().item())
         new_common_attn_metadata = CommonAttentionMetadata(
             query_start_loc=new_qsl_cpu.to(
@@ -829,29 +827,26 @@ class EagleProposer:
             max_seq_len=new_max_seq_len,
             block_table_tensor=common_attn_metadata.
             block_table_tensor[req_order],
-            slot_mapping=common_attn_metadata.slot_mapping[
-                token_perm_cpu.to(
-                    device=common_attn_metadata.slot_mapping.device)],
+            slot_mapping=common_attn_metadata.slot_mapping[token_perm_cpu.to(
+                device=common_attn_metadata.slot_mapping.device)],
             causal=True,
         )
-        
+
         # Convert token permutation to target device
         token_perm = token_perm_cpu.to(device=device, dtype=torch.int64)
-        
+
         # Rebuild input_ids for new order: start from existing shifted
         # view, then set last tokens per reordered request
         permuted_input_ids = self.input_ids[:num_tokens][token_perm]
-        last_token_indices = (
-            new_common_attn_metadata.query_start_loc[1:].to(
-                device=device, dtype=torch.int64) - 1)
+        last_token_indices = (new_common_attn_metadata.query_start_loc[1:].to(
+            device=device, dtype=torch.int64) - 1)
         next_token_ids_reordered = next_token_ids[req_order.to(
             device=next_token_ids.device)]
-        permuted_input_ids[last_token_indices] = (
-            next_token_ids_reordered)
+        permuted_input_ids[last_token_indices] = (next_token_ids_reordered)
         self.input_ids[:num_tokens] = permuted_input_ids
-        
+
         return new_common_attn_metadata, token_perm, req_order
-    
+
     def _create_decode_only_metadata(self, builder, attn_metadata, batch_size):
         """Create decode-only metadata for FlashInfer after first draft forward.
         
@@ -870,10 +865,9 @@ class EagleProposer:
         qsl_cpu = qsl_gpu.cpu().to(torch.int32)
         seq_lens_gpu = attn_metadata.seq_lens[:batch_size]
         seq_lens_cpu = seq_lens_gpu.detach().cpu().to(torch.int32)
-        
+
         # Handle different attribute names for block table tensor
-        block_table_tensor = getattr(attn_metadata, 'block_table_tensor',
-                                     None)
+        block_table_tensor = getattr(attn_metadata, 'block_table_tensor', None)
         if block_table_tensor is None:
             block_table_tensor = attn_metadata.block_table
 
@@ -882,8 +876,7 @@ class EagleProposer:
             query_start_loc_cpu=qsl_cpu,
             seq_lens=seq_lens_gpu,
             seq_lens_cpu=seq_lens_cpu,
-            num_computed_tokens_cpu=torch.zeros(batch_size,
-                                                dtype=torch.int32),
+            num_computed_tokens_cpu=torch.zeros(batch_size, dtype=torch.int32),
             num_reqs=batch_size,
             num_actual_tokens=batch_size,
             max_query_len=attn_metadata.max_query_len,
