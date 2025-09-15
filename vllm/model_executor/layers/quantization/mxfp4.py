@@ -402,21 +402,51 @@ class Mxfp4MoEMethod(FusedMoEMethodBase):
             # only apply to  batched mode
             if self.moe.use_ep:
                 num_warps = 4 if envs.VLLM_MOE_DP_CHUNK_SIZE <= 512 else 8
+                num_warps = 8
             else:
                 num_warps = 8
 
-            w13_weight, w13_flex, w13_scale = _swizzle_mxfp4(
-                layer.w13_weight, layer.w13_weight_scale, num_warps)
-            w2_weight, w2_flex, w2_scale = _swizzle_mxfp4(
-                layer.w2_weight, layer.w2_weight_scale, num_warps)
+            def prep(es, ee):
 
-            self.w13_precision_config = PrecisionConfig(
-                weight_scale=w13_scale, flex_ctx=FlexCtx(rhs_data=w13_flex))
-            self.w2_precision_config = PrecisionConfig(
-                weight_scale=w2_scale, flex_ctx=FlexCtx(rhs_data=w2_flex))
+                w13_weight, w13_flex, w13_scale = _swizzle_mxfp4(
+                    layer.w13_weight[es:ee].clone(),
+                    layer.w13_weight_scale[es:ee].clone(), num_warps)
+                w2_weight, w2_flex, w2_scale = _swizzle_mxfp4(
+                    layer.w2_weight[es:ee].clone(),
+                    layer.w2_weight_scale[es:ee].clone(), num_warps)
 
-            self.w13_weight_triton_tensor = w13_weight
-            self.w2_weight_triton_tensor = w2_weight
+                w13_precision_config = PrecisionConfig(
+                    weight_scale=w13_scale,
+                    flex_ctx=FlexCtx(rhs_data=w13_flex))
+                w2_precision_config = PrecisionConfig(
+                    weight_scale=w2_scale, flex_ctx=FlexCtx(rhs_data=w2_flex))
+
+                return w13_weight, w2_weight, w13_precision_config, w2_precision_config,
+
+            (self.w13_weight_triton_tensor, self.w2_weight_triton_tensor,
+             self.w13_precision_config,
+             self.w2_precision_config) = prep(0, 32)
+
+            (self.w13_weight_triton_tensor_0, self.w2_weight_triton_tensor_0,
+             self.w13_precision_config_0,
+             self.w2_precision_config_0) = prep(0, 16)
+
+            (self.w13_weight_triton_tensor_1, self.w2_weight_triton_tensor_1,
+             self.w13_precision_config_1,
+             self.w2_precision_config_1) = prep(16, 32)
+
+            #w13_weight, w13_flex, w13_scale = _swizzle_mxfp4(
+            #    layer.w13_weight, layer.w13_weight_scale, num_warps)
+            #w2_weight, w2_flex, w2_scale = _swizzle_mxfp4(
+            #    layer.w2_weight, layer.w2_weight_scale, num_warps)
+
+            #self.w13_precision_config = PrecisionConfig(
+            #    weight_scale=w13_scale, flex_ctx=FlexCtx(rhs_data=w13_flex))
+            #self.w2_precision_config = PrecisionConfig(
+            #    weight_scale=w2_scale, flex_ctx=FlexCtx(rhs_data=w2_flex))
+
+            #self.w13_weight_triton_tensor = w13_weight
+            #self.w2_weight_triton_tensor = w2_weight
 
             # need to delete the original weights to save memory on single GPU
             del layer.w13_weight
@@ -472,6 +502,8 @@ class Mxfp4MoEMethod(FusedMoEMethodBase):
                 }
                 return TrtLlmGenExperts(moe, **kwargs)
             else:
+                self.stored_w13_precision_config = self.w13_precision_config
+                self.stored_w2_precision_config = self.w2_precision_config
                 kwargs = {
                     "w1_precision": self.w13_precision_config,
                     "w2_precision": self.w2_precision_config,
@@ -479,6 +511,141 @@ class Mxfp4MoEMethod(FusedMoEMethodBase):
                     "w2_bias": layer.w2_bias
                 }
                 return OAITritonExperts(moe, **kwargs)
+
+    def _route_and_experts_test(
+            self,
+            layer: torch.nn.Module,
+            x: torch.Tensor,
+            router_logits: torch.Tensor,
+            top_k: int,
+            renormalize: bool,
+            use_grouped_topk: bool = False,
+            topk_group: Optional[int] = None,
+            num_expert_group: Optional[int] = None,
+            global_num_experts: int = -1,
+            expert_map: Optional[torch.Tensor] = None,
+            custom_routing_function: Optional[Callable] = None,
+            scoring_func: str = "softmax",
+            e_score_correction_bias: Optional[torch.Tensor] = None,
+            apply_router_weight_on_input: bool = False,
+            activation: str = "silu",
+            enable_eplb: bool = False,
+            expert_load_view: Optional[torch.Tensor] = None,
+            logical_to_physical_map: Optional[torch.Tensor] = None,
+            logical_replica_count: Optional[torch.Tensor] = None
+    ) -> torch.Tensor:
+
+        topk_weights, topk_ids = FusedMoE.select_experts(
+            hidden_states=x,
+            router_logits=router_logits,
+            use_grouped_topk=use_grouped_topk,
+            top_k=top_k,
+            renormalize=renormalize,
+            topk_group=topk_group,
+            num_expert_group=num_expert_group,
+            custom_routing_function=custom_routing_function,
+            scoring_func=scoring_func,
+            e_score_correction_bias=e_score_correction_bias,
+            indices_type=self.topk_indices_dtype,
+            enable_eplb=enable_eplb,
+            expert_map=expert_map,
+            expert_load_view=expert_load_view,
+            logical_to_physical_map=logical_to_physical_map,
+            logical_replica_count=logical_replica_count)
+
+        from vllm.model_executor.layers.fused_moe.gpt_oss_triton_kernels_moe import (
+            make_routing_data, triton_kernel_fused_experts)
+
+        def do_ep(ep_rank):
+            num_local_experts = 16
+            es = ep_rank * 16
+            ee = es + num_local_experts
+
+            ep_topk_ids = topk_ids.clone()
+            ep_topk_weights = topk_weights.clone()
+            ep_topk_ids = ep_topk_ids - es
+            ep_topk_ids = torch.where(
+                (ep_topk_ids < 0) | (ep_topk_ids >= num_local_experts), -1,
+                ep_topk_ids)
+            ep_topk_weights = torch.where(ep_topk_ids == -1, 0.0,
+                                          ep_topk_weights)
+
+            routing_data, gather_indx, scatter_indx = make_routing_data(
+                ep_topk_ids, ep_topk_weights, num_local_experts,
+                global_num_experts)
+
+            if ep_rank == 0:
+                w1, w2, w1_pc, w2_pc = (self.w13_weight_triton_tensor_0,
+                                        self.w2_weight_triton_tensor_0,
+                                        self.w13_precision_config_0,
+                                        self.w2_precision_config_0)
+            else:
+                w1, w2, w1_pc, w2_pc = (self.w13_weight_triton_tensor_1,
+                                        self.w2_weight_triton_tensor_1,
+                                        self.w13_precision_config_1,
+                                        self.w2_precision_config_1)
+
+            return triton_kernel_fused_experts(
+                None,
+                x,
+                w1,  #w13_weight, #self.w13_weight_triton_tensor[es:ee],
+                w2,  #w2_weight, #self.w2_weight_triton_tensor[es:ee],
+                routing_data,
+                gather_indx,
+                scatter_indx,
+                activation=activation,
+                apply_router_weight_on_input=False,
+                use_fp8_w8a8=False,
+                per_channel_quant=False,
+                global_num_experts=global_num_experts,
+                expert_map=expert_map,  # applied already
+                w1_scale=None,  # w1_scale,
+                w2_scale=None,  # w2_scale,
+                w1_bias=layer.w13_bias[es:ee],
+                w2_bias=layer.w2_bias[es:ee],
+                w1_precision=w1_pc,  #w13_precision_config,
+                w2_precision=w2_pc,  # w2_precision_config,
+                a1_scale=None,
+                a2_scale=None)
+
+        e1 = do_ep(0)
+        e2 = do_ep(1)
+
+        m = e1.size(0)
+        if m > 30:
+            torch.set_printoptions(profile="full")
+            print(f"e1 20 - 30 :: {e1[20:30, :6]}")
+            print(f"e2 20 - 30 :: {e2[20:30, :6]}")
+            torch.set_printoptions(profile="default")
+
+        return e1 + e2
+
+        assert global_num_experts > 0
+        routing_data, gather_indx, scatter_indx = make_routing_data(
+            topk_ids, topk_weights, global_num_experts, global_num_experts)
+
+        return triton_kernel_fused_experts(
+            None,
+            x,
+            self.w13_weight_triton_tensor,
+            self.w2_weight_triton_tensor,
+            routing_data,
+            gather_indx,
+            scatter_indx,
+            activation=activation,
+            apply_router_weight_on_input=False,
+            use_fp8_w8a8=False,
+            per_channel_quant=False,
+            global_num_experts=global_num_experts,
+            expert_map=expert_map,  # applied already
+            w1_scale=None,  # w1_scale,
+            w2_scale=None,  # w2_scale,
+            w1_bias=layer.w13_bias,
+            w2_bias=layer.w2_bias,
+            w1_precision=self.w13_precision_config,
+            w2_precision=self.w2_precision_config,
+            a1_scale=None,
+            a2_scale=None)
 
     def _route_and_experts(
             self,
@@ -523,6 +690,13 @@ class Mxfp4MoEMethod(FusedMoEMethodBase):
             logical_to_physical_map=logical_to_physical_map,
             logical_replica_count=logical_replica_count)
 
+        #print (f"topk_idx {topk_ids} | topk_weights {topk_weights.to(torch.bfloat16)}")
+        #m, k = topk_ids.size()
+        #topk_ids_ = torch.zeros_like(topk_ids)
+        #for i in range(m):
+        #    topk_ids_[i] = torch.Tensor([0, 1, 2, 3])
+        #topk_ids = topk_ids_
+
         w13_weight = (self.w13_weight_triton_tensor
                       if layer.w13_weight is None else layer.w13_weight)
         w2_weight = (self.w2_weight_triton_tensor
@@ -535,7 +709,7 @@ class Mxfp4MoEMethod(FusedMoEMethodBase):
             w2=w2_weight,
             topk_weights=topk_weights,
             topk_ids=topk_ids,
-            inplace=True,
+            inplace=False,
             activation=activation,
             global_num_experts=global_num_experts,
             expert_map=expert_map,
@@ -605,6 +779,7 @@ class Mxfp4MoEMethod(FusedMoEMethodBase):
                 expert_map=expert_map)
 
         if self.fused_experts is not None:
+
             return self._route_and_experts(
                 layer,
                 x,
@@ -677,20 +852,40 @@ class Mxfp4MoEMethod(FusedMoEMethodBase):
             )[0]
             return trtllm_gen_output
         else:
-            from vllm.model_executor.layers.fused_moe.gpt_oss_triton_kernels_moe import (  # noqa: E501
-                triton_kernel_moe_forward)
-            return triton_kernel_moe_forward(
-                hidden_states=x,
-                w1=self.w13_weight_triton_tensor,
-                w2=self.w2_weight_triton_tensor,
-                gating_output=router_logits,
-                topk=top_k,
-                renormalize=renormalize,
-                global_num_experts=global_num_experts,
-                expert_map=expert_map,
-                w1_bias=layer.w13_bias,
-                w2_bias=layer.w2_bias,
-                w1_precision=self.w13_precision_config,
-                w2_precision=self.w2_precision_config,
-                apply_router_weight_on_input=apply_router_weight_on_input,
+
+            return self._route_and_experts_test(
+                layer,
+                x,
+                router_logits,
+                top_k,
+                renormalize,
+                use_grouped_topk,
+                topk_group,
+                num_expert_group,
+                global_num_experts,
+                expert_map,
+                custom_routing_function,
+                scoring_func,
+                e_score_correction_bias,
+                apply_router_weight_on_input,
+                activation,
+                enable_eplb,
+                expert_load_view,
+                logical_to_physical_map,
+                logical_replica_count,
             )
+            #return triton_kernel_moe_forward(
+            #    hidden_states=x,
+            #    w1=self.w13_weight_triton_tensor,
+            #    w2=self.w2_weight_triton_tensor,
+            #    gating_output=router_logits,
+            #    topk=top_k,
+            #    renormalize=renormalize,
+            #    global_num_experts=global_num_experts,
+            #    expert_map=expert_map,
+            #    w1_bias=layer.w13_bias,
+            #    w2_bias=layer.w2_bias,
+            #    w1_precision=self.w13_precision_config,
+            #    w2_precision=self.w2_precision_config,
+            #    apply_router_weight_on_input=apply_router_weight_on_input,
+            #)

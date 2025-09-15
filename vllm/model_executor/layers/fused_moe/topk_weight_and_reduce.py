@@ -85,8 +85,8 @@ class TopKWeightAndReduceContiguous(mk.TopKWeightAndReduce):
             f"Expected fused_expert_output size {(m, num_topk, k)}. But got "
             f"{fused_expert_output.size()}")
 
-        if not apply_router_weight_on_input:
-            fused_expert_output.mul_(topk_weights.view(m, -1, 1))
+        #if not apply_router_weight_on_input:
+        #    fused_expert_output.mul_(topk_weights.view(m, -1, 1))
 
         if output is None:
             output = torch.empty((m, k),
