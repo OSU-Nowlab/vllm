@@ -9,7 +9,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any, Optional, Union, cast
-from itertools import chain
 
 import numpy as np
 import torch
@@ -405,7 +404,7 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
         self._req_id_to_draft_token_len: dict = {}
         self.num_spec_tokens = 0
         if self.speculative_config:
-            self.num_spec_tokens = self.speculative_config.num_speculative_tokens
+            self.num_spec_tokens = self.speculative_config.num_speculative_tokens  # noqa
         self.transfer_event = torch.cuda.Event()
         self.sampled_token_ids_pinned_cpu = torch.empty(
             (self.max_model_len, 1),
@@ -693,7 +692,7 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
             return
 
         num_scheduled_tokens = scheduler_output.num_scheduled_tokens
-        scheduled_spec_decode_tokens = scheduler_output.scheduled_spec_decode_tokens
+        scheduled_spec_decode_tokens = scheduler_output.scheduled_spec_decode_tokens  #noqa
         extra_spec_tokens = 0
         for req_id, num_tokens in num_scheduled_tokens.items():
             # the req_id is a new request, skip it.
@@ -827,11 +826,11 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
         self,
         scheduler_output: "SchedulerOutput",
     ) -> int:
-        total_num_scheduled_tokens_without_spec = scheduler_output.total_num_scheduled_tokens
+        total_without_spec = scheduler_output.total_num_scheduled_tokens
         for req_id in scheduler_output.num_scheduled_tokens:
             draft_len = self._req_id_to_draft_token_len.get(req_id, 0)
-            total_num_scheduled_tokens_without_spec -= draft_len
-        return total_num_scheduled_tokens_without_spec
+            total_without_spec -= draft_len
+        return total_without_spec
 
     def _prepare_input_ids(
         self,
@@ -850,7 +849,7 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
             self.input_ids.copy_to_gpu(total_num_scheduled_tokens)
             return
 
-        total_num_scheduled_tokens_without_spec = self._get_total_num_scheduled_without_spec(
+        total_without_spec = self._get_total_num_scheduled_without_spec(
             scheduler_output)
         # Async scheduling case, where some decode requests from the previous
         # iteration won't have entries in input_ids_cpu and need to be copied
@@ -858,7 +857,7 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
         prev_req_id_to_index = self.input_batch.prev_req_id_to_index
         assert prev_req_id_to_index is not None
         sample_flattened_indices = []
-        spec_flattened_indices = []
+        spec_flattened_indices: list[int] = []
         prev_common_req_indices = []
         indices_match = True
         max_flattened_index = -1
@@ -879,7 +878,7 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
                 indices_match &= (prev_index == flattened_index)
                 max_flattened_index = max(max_flattened_index, flattened_index)
         num_commmon_tokens = len(sample_flattened_indices)
-        if num_commmon_tokens < total_num_scheduled_tokens_without_spec:
+        if num_commmon_tokens < total_without_spec:
             # If not all requests are decodes from the last iteration,
             # We need to copy the input_ids_cpu to the GPU first.
             self.input_ids.copy_to_gpu(total_num_scheduled_tokens)
@@ -917,8 +916,8 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
         if self._draft_token_ids is None:
             return
         assert not isinstance(self._draft_token_ids, list)
-        # _draft_token_ids is a tensor, the length of draft tokens for different
-        # requests are the same.
+        # _draft_token_ids is a tensor, the length of draft tokens for
+        # different requests are the same.
         draft_tokens_index_tensor = torch.tensor(
             spec_flattened_indices,
             dtype=torch.int64,

@@ -1291,7 +1291,13 @@ class EngineArgs:
         data_parallel_rpc_port = self.data_parallel_rpc_port if (
             self.data_parallel_rpc_port
             is not None) else ParallelConfig.data_parallel_rpc_port
-
+        eagles = (
+            "eagle",
+            "eagle3",
+            "deepseek_mtp",
+            "ernie_mtp",
+            "qwen3_next_mtp",
+        )
         if self.async_scheduling:
             # Async scheduling does not work with the uniprocess backend.
             if self.distributed_executor_backend is None:
@@ -1301,9 +1307,9 @@ class EngineArgs:
             if self.pipeline_parallel_size > 1:
                 raise ValueError("Async scheduling is not supported with "
                                  "pipeline-parallel-size > 1.")
-            if self.speculative_config is not None and self.speculative_config.get(
-                    "method") not in ("eagle", "eagle3", "deepseek_mtp",
-                                      "ernie_mtp", "qwen3_next_mtp"):
+
+            if (self.speculative_config is not None
+                    and self.speculative_config.get("method") not in eagles):
                 raise ValueError("Async scheduling is only supported with "
                                  "eagle kind of speculative decoding.")
 
