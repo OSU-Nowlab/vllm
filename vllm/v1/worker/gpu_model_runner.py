@@ -1086,9 +1086,13 @@ class GPUModelRunner(LoRAModelRunnerMixin, KVConnectorModelRunnerMixin):
                 encoder_seq_lens=encoder_seq_lens,
             )
 
-            if self.speculative_config and hasattr(self.drafter, 'attn_layer_names') and \
-                self.drafter.attn_layer_names[0] in kv_cache_group_spec.layer_names and \
-                spec_decode_common_attn_metadata is None:
+            if (
+                self.speculative_config
+                and hasattr(self.drafter, 'attn_layer_names')
+                and self.drafter.attn_layer_names[0]
+                in kv_cache_group_spec.layer_names
+                and spec_decode_common_attn_metadata is None
+            ):
                 spec_decode_common_attn_metadata = common_attn_metadata
 
             for attn_group in self.attn_groups[kv_cache_group_id]:
