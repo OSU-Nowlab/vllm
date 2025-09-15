@@ -150,8 +150,6 @@ def triton_kernel_fused_experts(
     block_shape: Optional[list[int]] = None,
 ) -> torch.Tensor:
 
-    #print (f"triton_kernel_fused_experts HS : {hidden_states}")
-
     # type check, uint8 means mxfp4
     assert hidden_states.dtype == torch.bfloat16
     assert w1_bias is None or w1_bias.dtype == torch.float32
@@ -170,12 +168,6 @@ def triton_kernel_fused_experts(
         FnSpecs("swiglu", triton_kernels.swiglu.swiglu_fn, ("alpha", "limit")),
         (swiglu_alpha, swiglu_limit), 2)
     gammas = routing_data.gate_scal if routing_data else None
-
-    #m = hidden_states.size(0)
-    #if m > 30:
-    #    torch.set_printoptions(profile="full")
-    #    print (f"matmul ogs hidden 20-30 : {hidden_states[20:30, :6]}")
-    #    torch.set_printoptions(profile="default")
 
     intermediate_cache1 = matmul_ogs(
         hidden_states,
@@ -213,10 +205,6 @@ def make_routing_data(
     topk_weights = topk_weights.to(torch.bfloat16)
     ep_size = num_global_experts // num_local_experts
 
-    #m = topk_ids.size(0)
-    #if m > 30:
-    #    print (f"topk ids {topk_ids.size()} {topk_ids[20:30]} | topk weights {topk_weights[20:30]}")
-
     # Recover bitmatrix for local experts
     BLOCK_SIZE_M = 512
     BLOCK_SIZE_K = 32
@@ -224,7 +212,6 @@ def make_routing_data(
     # the bitmatrix buffer doesn't overflow. For example, cdiv(32, 32) is
     # 1, while the 32th bit is on the second column.
     sentinel = num_local_experts + 1
-    #n_cols = triton.cdiv(sentinel, BLOCK_SIZE_K)
     n_cols = triton.cdiv(num_global_experts + 1, BLOCK_SIZE_K)
     n_rows, num_topk = topk_ids.size()
 
@@ -266,8 +253,6 @@ def make_routing_data(
                                                     num_global_experts,
                                                     ep_size)
 
-    #print (f"make routing data : {expt_indx} {expt_scal} {num_local_experts} {num_global_experts}")
-
     routing_data, gather_indx, scatter_indx = routing_from_bitmatrix(
         bitmatrix, expt_scal, expt_indx, num_local_experts, num_topk)
 
@@ -293,7 +278,6 @@ class BaseOAITritonExperts(mk.FusedMoEPermuteExpertsUnpermute):
     def finalize_weight_and_reduce_impl(self) -> mk.TopKWeightAndReduce:
         # Let PrepareAndFinalize::finalize() decide the impl.
         return TopKWeightAndReduceNoOP()
-        #return TopKWeightAndReduceDelegate()
 
     def _make_routing_data(
         self,
@@ -370,7 +354,6 @@ class OAITritonExperts(BaseOAITritonExperts):
         if global_num_experts == -1:
             global_num_experts = local_num_experts
 
-        #print (f"topk ids {topk_ids}")
         routing_data, gather_indx, scatter_indx = self._make_routing_data(
             topk_ids, topk_weights, local_num_experts, global_num_experts)
 
@@ -387,7 +370,7 @@ class OAITritonExperts(BaseOAITritonExperts):
             use_fp8_w8a8=False,
             per_channel_quant=False,
             global_num_experts=local_num_experts,
-            expert_map=expert_map,  # applied already
+            expert_map=None,  # applied already
             w1_scale=w1_scale,
             w2_scale=w2_scale,
             w1_bias=self.w1_bias,
@@ -398,4 +381,4 @@ class OAITritonExperts(BaseOAITritonExperts):
             a2_scale=a2_scale)
 
         experts_output = experts_output.view(output.shape)
-        output.copy_(experts_output, non_blocking=False)
+        output.copy_(experts_output, non_blocking=True)

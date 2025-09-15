@@ -268,12 +268,6 @@ class DeepEPHTPrepareAndFinalize(mk.FusedMoEPrepareAndFinalize):
                 apply_router_weight_on_input=apply_router_weight_on_input,
             )
 
-        #m = fused_expert_output.size(0)
-        #if m > 30:
-        #    torch.set_printoptions(profile="full")
-        #    print (f"fused_expert_output 20 - 30 {fused_expert_output.shape} {fused_expert_output.stride()}: {fused_expert_output[20:30, :6]}")
-        #    torch.set_printoptions(profile="default")
-
         combined_x, _, event = self.buffer.combine(
             x=fused_expert_output,
             handle=self.handle,

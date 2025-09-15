@@ -161,27 +161,8 @@ class MLPBlock(torch.nn.Module):
                                 activation="swigluoai")
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-
-        def maybe_save(x, ep_rank):
-            m = x.size(0)
-            if m > 1000:
-                return
-            from pathlib import Path
-            fname = Path(f"x_test_{ep_rank}.pkl")
-            if fname.exists():
-                return
-
-            import pickle as pkl
-            with open(fname, "wb") as f:
-                pkl.dump(x, f)
-
-        #print (f"input : {x}")
         g = self.router(x)
         x = self.experts(hidden_states=x, router_logits=g)
-        #m = x.size(0)
-        #if m > 30:
-        #    print (f"output (20 - 30) : {x.shape} {x[20:30,:6]}")
-        #maybe_save(x, get_pp_group().rank)
         return x
 
 
@@ -223,7 +204,6 @@ class TransformerBlock(torch.nn.Module):
         # Fully Connected
         hidden_states, residual = self.post_attention_layernorm(
             hidden_states, residual)
-
         output = self.mlp(hidden_states)
         return output, residual
 
