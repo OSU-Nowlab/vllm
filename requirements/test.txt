@@ -830,7 +830,7 @@ python-dateutil==2.9.0.post0
     #   typepy
 python-rapidjson==1.20
     # via tritonclient
-pytorch-lightning==2.5.5
+pytorch-lightning==2.5.2
     # via
     #   lightly
     #   lightning
@@ -1119,7 +1119,7 @@ torchaudio==2.8.0+cu128
     #   vocos
 torchgeo==0.6.2
     # via terratorch
-torchmetrics==1.8.2
+torchmetrics==1.7.4
     # via
     #   lightning
     #   pytorch-lightning
@@ -1232,7 +1232,7 @@ urllib3==2.2.3
     #   tritonclient
 uvicorn==0.35.0
     # via mlflow-skinny
-vector-quantize-pytorch==1.23.2
+vector-quantize-pytorch==1.21.2
     # via -r requirements/test.in
 virtualenv==20.31.2
     # via ray
