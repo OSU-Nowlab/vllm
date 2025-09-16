@@ -3,6 +3,7 @@
 
 import argparse
 import signal
+import sys
 from typing import Optional
 
 import uvloop
@@ -15,6 +16,8 @@ from vllm.entrypoints.openai.api_server import (run_server, run_server_worker,
 from vllm.entrypoints.openai.cli_args import (make_arg_parser,
                                               validate_parsed_serve_args)
 from vllm.entrypoints.utils import (VLLM_SUBCMD_PARSER_EPILOG,
+                                    SpeculatorsProcessingError,
+                                    detect_and_merge_speculators_args,
                                     show_filtered_argument_or_group_from_help)
 from vllm.logger import init_logger
 from vllm.usage.usage_lib import UsageContext
@@ -39,6 +42,18 @@ class ServeSubcommand(CLISubcommand):
         # If model is specified in CLI (as positional arg), it takes precedence
         if hasattr(args, 'model_tag') and args.model_tag is not None:
             args.model = args.model_tag
+
+        # Handle speculators model detection and config merging
+        try:
+            args = detect_and_merge_speculators_args(args)
+        except SpeculatorsProcessingError as e:
+            logger.error("Speculators model processing failed: %s", e)
+            logger.info("Hint: Try using explicit --speculative-config if "
+                        "auto-detection fails")
+            logger.info(
+                "      or ensure the model contains a valid speculators_config"
+            )
+            sys.exit(1)
 
         if args.headless or args.api_server_count < 1:
             run_headless(args)

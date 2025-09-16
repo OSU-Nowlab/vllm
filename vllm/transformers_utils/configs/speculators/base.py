@@ -1,14 +1,40 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 import os
-from typing import Any, Union
+from typing import Any, Optional, Union
 
 from transformers import PretrainedConfig
 
 from vllm.transformers_utils.configs.speculators.algos import (
     SUPPORTED_SPECULATORS_TYPES)
 
-__all__ = ["SpeculatorsConfig"]
+__all__ = [
+    "SpeculatorsConfig", "SpeculatorsProcessingError",
+    "load_speculators_config_dict"
+]
+
+
+class SpeculatorsProcessingError(Exception):
+    """Exception raised when speculators model processing fails."""
+    pass
+
+
+def load_speculators_config_dict(model: str) -> Optional[dict[str, Any]]:
+    """
+    Load config dict and check if it's a speculators model.
+
+    Args:
+        model: Model path or name
+
+    Returns:
+        Config dict if speculators model, None otherwise
+    """
+    try:
+        config_dict, _ = PretrainedConfig.get_config_dict(model)
+        return config_dict if config_dict.get(
+            "speculators_config") is not None else None
+    except Exception:
+        return None
 
 
 class SpeculatorsConfig(PretrainedConfig):
