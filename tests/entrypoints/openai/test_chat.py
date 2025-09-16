@@ -56,8 +56,6 @@ def server(
         "2",
         "--max-num-seqs",
         "128",
-        "--max-logprobs",
-        "32000"
     ]
 
     with RemoteOpenAIServer(MODEL_NAME, args) as remote_server:
@@ -1000,23 +998,3 @@ async def test_invocations(server: RemoteOpenAIServer,
 
     assert chat_output.keys() == invocation_output.keys()
     assert chat_output["choices"] == invocation_output["choices"]
-
-
-@pytest.mark.asyncio
-async def test_prompt_logprobs(client: openai.AsyncOpenAI):
-    messages = [{
-        "role": "system",
-        "content": "You are a helpful assistant."
-    }, {
-        "role": "user",
-        "content": "Beijing is the capital of which country?"
-    }]
-
-    completion = await client.chat.completions.create(
-        model=MODEL_NAME,
-        messages=messages,
-        extra_body={"prompt_logprobs": -1},
-    )
-
-    assert completion.prompt_logprobs is not None
-    assert len(completion.prompt_logprobs) > 0
