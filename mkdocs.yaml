@@ -75,6 +75,7 @@ plugins:
   - api-autonav:
       modules: ["vllm"]
       api_root_uri: "api"
+      on_implicit_namespace_package: "skip"
       exclude:
         - "re:vllm\\._.*"  # Internal modules
         - "vllm.third_party"
