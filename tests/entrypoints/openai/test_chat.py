@@ -57,7 +57,7 @@ def server(
         "--max-num-seqs",
         "128",
         "--max-logprobs"
-        "320000"
+        "32000"
     ]
 
     with RemoteOpenAIServer(MODEL_NAME, args) as remote_server:
@@ -1018,5 +1018,5 @@ async def test_prompt_logprobs(client: openai.AsyncOpenAI):
         extra_body={"prompt_logprobs": -1},
     )
 
-    assert completion.choices[0].prompt_logprobs is not None
-    assert len(completion.choices[0].prompt_logprobs) > 0
+    assert completion.prompt_logprobs is not None
+    assert len(completion.prompt_logprobs) > 0
