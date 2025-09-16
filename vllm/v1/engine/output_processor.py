@@ -94,11 +94,11 @@ class RequestState:
         arrival_time: float,
         queue: Optional[RequestOutputCollector],
         log_stats: bool,
+        accepted_prediction_tokens: Optional[int],
+        rejected_prediction_tokens: Optional[int],
         top_p: Optional[float] = None,
         n: Optional[int] = None,
         temperature: Optional[float] = None,
-        accepted_prediction_tokens: Optional[int],
-        rejected_prediction_tokens: Optional[int],
     ):
         self.request_id = request_id
         self.parent_req = parent_req
