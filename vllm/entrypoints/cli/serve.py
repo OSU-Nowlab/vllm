@@ -3,7 +3,6 @@
 
 import argparse
 import signal
-import sys
 from typing import Optional
 
 import uvloop
@@ -49,11 +48,9 @@ class ServeSubcommand(CLISubcommand):
         except SpeculatorsProcessingError as e:
             logger.error("Speculators model processing failed: %s", e)
             logger.info("Hint: Try using explicit --speculative-config if "
-                        "auto-detection fails")
-            logger.info(
-                "      or ensure the model contains a valid speculators_config"
-            )
-            sys.exit(1)
+                        "auto-detection fails or ensure the model contains a "
+                        "valid speculators_config")
+            raise e
 
         if args.headless or args.api_server_count < 1:
             run_headless(args)
