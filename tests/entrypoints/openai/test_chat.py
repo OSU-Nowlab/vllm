@@ -56,7 +56,7 @@ def server(
         "2",
         "--max-num-seqs",
         "128",
-        "--max-logprobs"
+        "--max-logprobs",
         "32000"
     ]
 
