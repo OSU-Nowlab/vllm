@@ -10,6 +10,8 @@ from vllm.utils import chunk_list
 
 from ..utils import create_dummy_prompt, create_seq_group
 
+pytestmark = pytest.mark.cpu_test
+
 
 @pytest.mark.parametrize("block_size", [16])
 @pytest.mark.parametrize("num_gpu_blocks", [8, 40, 80])

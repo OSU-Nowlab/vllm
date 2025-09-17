@@ -6,6 +6,8 @@ import pytest
 from vllm.core.block.cpu_gpu_block_allocator import CpuGpuBlockAllocator
 from vllm.utils import Device, chunk_list
 
+pytestmark = pytest.mark.cpu_test
+
 
 @pytest.mark.parametrize("num_cpu_blocks", [0, 512])
 @pytest.mark.parametrize("num_gpu_blocks", [1024])

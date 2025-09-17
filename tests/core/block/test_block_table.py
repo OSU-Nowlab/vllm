@@ -7,6 +7,8 @@ from vllm.core.block.block_table import BlockTable
 from vllm.core.block.cpu_gpu_block_allocator import CpuGpuBlockAllocator
 from vllm.utils import Device, cdiv, chunk_list
 
+pytestmark = pytest.mark.cpu_test
+
 
 @pytest.mark.parametrize("block_size", [16])
 @pytest.mark.parametrize("sequence_len", [1, 16, 129])

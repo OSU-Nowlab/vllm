@@ -17,6 +17,8 @@ from vllm.core.block.prefix_caching_block import (ComputedBlocksTracker,
 from vllm.sequence import Logprob
 from vllm.utils import Device
 
+pytestmark = pytest.mark.cpu_test
+
 
 class TestPrefixCachingBlock:
 

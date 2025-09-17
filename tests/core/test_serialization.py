@@ -2,11 +2,14 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
 import msgspec
+import pytest
 
 from vllm.executor.msgspec_utils import decode_hook, encode_hook
 from vllm.sequence import ExecuteModelRequest
 
 from .utils import create_batch
+
+pytestmark = pytest.mark.cpu_test
 
 
 def test_msgspec_serialization():
