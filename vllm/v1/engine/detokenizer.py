@@ -13,6 +13,7 @@ from vllm.engine.output_processor.stop_checker import StopChecker
 from vllm.logger import init_logger
 from vllm.transformers_utils.detokenizer_utils import (
     AnyTokenizer, convert_prompt_ids_to_tokens, detokenize_incrementally)
+from vllm.utils import find_subarray_kmp
 from vllm.v1.engine import EngineCoreRequest
 
 logger = init_logger(__name__)
@@ -28,8 +29,12 @@ INVALID_PREFIX_ERR_MSG = "Invalid prefix encountered"
 
 class IncrementalDetokenizer:
 
-    def __init__(self):
+    def __init__(self, request: EngineCoreRequest):
         self.token_ids: list[int] = []
+        params = request.sampling_params
+        assert params is not None
+        self.stop = params.stop
+        self.include_stop_str_in_output = params.include_stop_str_in_output
 
     @property
     def output_token_ids(self) -> list[int]:
@@ -38,6 +43,18 @@ class IncrementalDetokenizer:
     def update(self, new_token_ids: list[int],
                stop_terminated: bool) -> Optional[str]:
         self.token_ids.extend(new_token_ids)
+
+        if self.stop:
+            for stop_token_ids in self.stop:
+                match_idx =\
+                    find_subarray_kmp(stop_token_ids,
+                        self.output_token_ids)
+                if match_idx != -1:
+                    if not self.include_stop_str_in_output:
+                        # found stop token ids, truncate output
+                        self.token_ids = self.token_ids[:match_idx]
+                    return str(stop_token_ids)
+
         return None
 
     def get_next_output_text(self, finished: bool, delta: bool) -> str:
@@ -54,7 +71,7 @@ class IncrementalDetokenizer:
 
         if tokenizer is None:
             # No tokenizer => skipping detokenization.
-            return IncrementalDetokenizer()
+            return IncrementalDetokenizer(request)
 
         if USE_FAST_DETOKENIZER and isinstance(tokenizer,
                                                PreTrainedTokenizerFast):
@@ -68,19 +85,17 @@ class IncrementalDetokenizer:
 class BaseIncrementalDetokenizer(IncrementalDetokenizer, ABC):
 
     def __init__(self, request: EngineCoreRequest):
-        super().__init__()
+        super().__init__(request)
 
         # Stop strings
         params = request.sampling_params
         assert params is not None
-        self.stop = stop = params.stop
         self.min_tokens = params.min_tokens
-        self.include_stop_str_in_output = params.include_stop_str_in_output
 
         # Number of chars to hold back when stop strings are to be excluded
         # from streamed output.
-        if stop and not self.include_stop_str_in_output:
-            self.stop_buffer_length = max(len(s) for s in stop) - 1
+        if self.stop and not self.include_stop_str_in_output:
+            self.stop_buffer_length = max(len(s) for s in self.stop) - 1
         else:
             self.stop_buffer_length = 0
         self._last_output_text_offset: int = 0
