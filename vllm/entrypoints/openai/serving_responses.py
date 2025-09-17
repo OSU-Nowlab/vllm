@@ -1301,6 +1301,17 @@ class OpenAIServingResponses(OpenAIServing):
                                 text=previous_item.content[0].text,
                             ))
                         yield _increment_sequence_number_and_return(
+                            openai_responses_types.
+                            ResponseContentPartDoneEvent(
+                                type="response.content_part.done",
+                                sequence_number=-1,
+                                item_id=current_item_id,
+                                output_index=current_output_index,
+                                content_index=current_content_index,
+                                # TODO: what type?
+                                part=reasoning_item,
+                            ))
+                        yield _increment_sequence_number_and_return(
                             ResponseOutputItemDoneEvent(
                                 type="response.output_item.done",
                                 sequence_number=-1,
