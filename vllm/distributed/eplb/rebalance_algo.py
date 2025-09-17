@@ -109,13 +109,15 @@ def rebalance_experts_hierarchical(
         num_physical_experts: number of physical experts after replication
         num_groups: number of expert groups
         num_nodes: number of server nodes, where the intra-node network 
-            (e.g, NVLink) is faster
+            (e.g., NVLink) is faster
         num_gpus: number of GPUs, must be a multiple of `num_nodes`
 
     Returns:
-        physical_to_logical_map: [num_moe_layers, num_physical_experts]
-        logical_to_physical_map: [num_moe_layers, num_logical_experts, X]
-        logical_count: [num_moe_layers, num_logical_experts]
+        physical_to_logical_map (torch.Tensor): [num_moe_layers, 
+            num_physical_experts]
+        logical_to_physical_map (torch.Tensor): [num_moe_layers, 
+            num_logical_experts, X]
+        logical_count (torch.Tensor): [num_moe_layers, num_logical_experts]
     """
     num_layers, num_logical_experts = weight.shape
     assert num_logical_experts % num_groups == 0
