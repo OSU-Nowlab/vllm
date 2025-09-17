@@ -131,6 +131,8 @@ class Sampler(nn.Module):
         temp: torch.Tensor,
     ) -> torch.Tensor:
         # Use in-place division to avoid creating a new tensor.
+        # These is no -1 in temp now, because there may be -inf,
+        # in logits, which can cause nan in probs.
         return logits.div_(temp.unsqueeze(dim=1))
 
     def greedy_sample(self, logits: torch.Tensor) -> torch.Tensor:
@@ -163,6 +165,7 @@ class Sampler(nn.Module):
                 return greedy_sampled, processed_logprobs
 
         assert sampling_metadata.temperature is not None
+        assert sampling_metadata.greedy_mask is not None
 
         # Apply temperature.
         logits = self.apply_temperature(logits, sampling_metadata.temperature)
@@ -184,7 +187,7 @@ class Sampler(nn.Module):
             return random_sampled, processed_logprobs
 
         sampled = torch.where(
-            sampling_metadata.temperature < _SAMPLING_EPS,
+            sampling_metadata.greedy_mask,
             greedy_sampled,
             random_sampled,
             out=greedy_sampled,  # Reuse tensor
