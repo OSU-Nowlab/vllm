@@ -260,13 +260,14 @@ class AsyncLLM(EngineClient):
         self,
         request_id: str,
         request: Union[EngineCoreRequest, PromptType],
-        prompt_str: Optional[str],
         params: Union[SamplingParams, PoolingParams],
+        arrival_time: Optional[float] = None,
         lora_request: Optional[LoRARequest] = None,
         tokenization_kwargs: Optional[dict[str, Any]] = None,
         trace_headers: Optional[Mapping[str, str]] = None,
         priority: int = 0,
         data_parallel_rank: Optional[int] = None,
+        prompt_str: Optional[str] = None,
     ) -> RequestOutputCollector:
         """Add new request to the AsyncLLM."""
 
@@ -282,10 +283,10 @@ class AsyncLLM(EngineClient):
         if not isinstance(request, EngineCoreRequest):
             assert prompt_str is None
             logger.warning_once(
-                "Processor has been moved under OpenAIServing/LLM and will "
+                "Processor has been moved under OpenAIServing and will "
                 "be removed from AsyncLLM in v0.13.")
             prompt_str, request = self.processor.process_inputs(
-                request_id, request, params, None, lora_request,
+                request_id, request, params, arrival_time, lora_request,
                 tokenization_kwargs, trace_headers, priority,
                 data_parallel_rank)
 
@@ -375,17 +376,15 @@ class AsyncLLM(EngineClient):
                     tokenization_kwargs,
                 )
 
-            q = await self.add_request(
-                request_id,
-                request,
-                prompt_str,
-                sampling_params,
-                lora_request=lora_request,
-                tokenization_kwargs=tokenization_kwargs,
-                trace_headers=trace_headers,
-                priority=priority,
-                data_parallel_rank=data_parallel_rank,
-            )
+            q = await self.add_request(request_id,
+                                       request,
+                                       sampling_params,
+                                       lora_request=lora_request,
+                                       tokenization_kwargs=tokenization_kwargs,
+                                       trace_headers=trace_headers,
+                                       priority=priority,
+                                       data_parallel_rank=data_parallel_rank,
+                                       prompt_str=prompt_str)
 
             # The output_handler task pushes items into the queue.
             # This task pulls from the queue and yields to caller.
@@ -544,7 +543,6 @@ class AsyncLLM(EngineClient):
             q = await self.add_request(
                 request_id,
                 prompt,
-                None,
                 pooling_params,
                 lora_request=lora_request,
                 tokenization_kwargs=tokenization_kwargs,
