@@ -20,9 +20,52 @@ from vllm.entrypoints.openai.protocol import (ChatCompletionRequest,
                                               CompletionRequest)
 from vllm.logger import init_logger
 from vllm.platforms import current_platform
+from vllm.transformers_utils.configs.speculators.base import (
+    SpeculatorsConfig, SpeculatorsProcessingError,
+    load_speculators_config_dict)
 from vllm.utils import FlexibleArgumentParser
 
 logger = init_logger(__name__)
+
+
+def detect_and_merge_speculators_args(
+        args: argparse.Namespace) -> argparse.Namespace:
+    """Detect speculators models and merge with CLI args.
+
+    CLI args take precedence.
+    """
+    # Early exits
+    if (not hasattr(args, 'model') or not args.model
+            or getattr(args, 'speculative_config', None)):
+        return args
+
+    config_dict = load_speculators_config_dict(args.model)
+    if config_dict is None:
+        return args
+
+    try:
+        vllm_config = SpeculatorsConfig.convert_speculators_to_vllm(
+            config_dict)
+
+        args.speculative_config = {
+            "model": args.model,
+            "target_model": vllm_config["target_model"],
+            "num_speculative_tokens": vllm_config["num_lookahead_tokens"],
+            "method": vllm_config["method"]
+        }
+
+        args.model = vllm_config["target_model"]
+
+        logger.info("Detected speculators model. Using target model: %s",
+                    vllm_config['target_model'])
+        logger.info("Speculative config: %s", args.speculative_config)
+
+        return args
+
+    except Exception as e:
+        raise SpeculatorsProcessingError(
+            f"Failed to process speculators model '{args.model}'") from e
+
 
 VLLM_SUBCMD_PARSER_EPILOG = (
     "Tip: Use `vllm [serve|run-batch|bench <bench_type>] "
